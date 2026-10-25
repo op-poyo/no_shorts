@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --bg:#fff; --fg:#1a1a1a; --muted:#6b6b6b; --line:#e6e6e6; --on:#d93025; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#1f1f1f; --fg:#f2f2f2; --muted:#a0a0a0; --line:#333; --on:#ff5a4f; }
+    }
+    body { margin:0; width:260px; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+    header { padding:14px 16px 10px; border-bottom:1px solid var(--line); }
+    h1 { font-size:15px; margin:0; }
+    p { margin:2px 0 0; color:var(--muted); font-size:12px; }
+    label { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; cursor:pointer; }
+    label + label { border-top:1px solid var(--line); }
+    input { appearance:none; width:34px; height:20px; border-radius:10px; background:var(--line); position:relative; cursor:pointer; transition:background .15s; margin:0; }
+    input::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+    input:checked { background:var(--on); }
+    input:checked::after { transform:translateX(14px); }
+    input { flex:none; margin-left:12px; }
+    .sep { height:6px; background:var(--line); opacity:.5; }
+    .opt span { display:flex; flex-direction:column; }
+    .opt small { color:var(--muted); font-size:11.5px; margin-top:2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>No Shorts</h1>
+    <p>Block short-form video feeds</p>
+  </header>
+  <label>YouTube Shorts <input type="checkbox" data-site="youtube"></label>
+  <label>Instagram Reels <input type="checkbox" data-site="instagram"></label>
+  <label>Facebook Reels <input type="checkbox" data-site="facebook"></label>
+  <label>TikTok <input type="checkbox" data-site="tiktok"></label>
+  <div class="sep"></div>
+  <label class="opt"><span>Allow single reels<small>From DMs and your feed. No swiping to the next one.</small></span> <input type="checkbox" data-site="allowSingleReels"></label>
+  <script src="popup.js"></script>
+</body>
+</html>

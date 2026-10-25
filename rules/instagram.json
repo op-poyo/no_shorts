@@ -1,0 +1,11 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": { "type": "redirect", "redirect": { "extensionPath": "/blocked.html" } },
+    "condition": {
+      "regexFilter": "^https?://([a-z]+\\.)?instagram\\.com/(reels/?|reels/audio/.*|[^/?]+/reels/?)(\\?.*)?$",
+      "resourceTypes": ["main_frame"]
+    }
+  }
+]

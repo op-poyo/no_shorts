@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blocked</title>
+  <style>
+    :root { --bg:#fafafa; --fg:#1a1a1a; --muted:#6b6b6b; --line:#d6d6d6; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#141414; --fg:#f2f2f2; --muted:#9a9a9a; --line:#3a3a3a; } }
+    html, body { height:100%; margin:0; }
+    body { display:grid; place-items:center; background:var(--bg); color:var(--fg);
+           font:16px/1.5 system-ui, sans-serif; text-align:center; padding:0 16px; }
+    h1 { font-size:28px; margin:0 0 8px; }
+    p { color:var(--muted); margin:0 0 24px; }
+    button { font:inherit; color:inherit; background:none; border:1px solid var(--line);
+             border-radius:8px; padding:8px 16px; cursor:pointer; }
+    button:hover { border-color:var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Not today.</h1>
+    <p>Short-form video is blocked. Go do something you'll remember.</p>
+    <button id="back" type="button">Go back</button>
+  </main>
+  <script src="blocked.js"></script>
+</body>
+</html>

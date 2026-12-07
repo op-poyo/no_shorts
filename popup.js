@@ -17,6 +17,24 @@ function with_timeout(operation) {
   return Promise.race([operation, timeout]).finally(() => clearTimeout(timer));
 }
 
+function update_ruleset(site, enabled) {
+  return chrome.declarativeNetRequest.updateEnabledRulesets(
+    enabled ? { enableRulesetIds: [site] } : { disableRulesetIds: [site] },
+  );
+}
+
+async function save_setting(site, enabled) {
+  if (site === "allowSingleReels") return chrome.storage.sync.set({ [site]: enabled });
+  await update_ruleset(site, enabled);
+  try {
+    await chrome.storage.sync.set({ [site]: enabled });
+  } catch (error) {
+    const saved = await chrome.storage.sync.get({ [site]: DEFAULTS[site] });
+    await update_ruleset(site, saved[site]);
+    throw error;
+  }
+}
+
 boxes.forEach((box) => (box.disabled = true));
 with_timeout(chrome.storage.sync.get(DEFAULTS)).then((settings) => {
   boxes.forEach((box) => {
@@ -34,12 +52,7 @@ boxes.forEach((box) =>
     show_status("");
     box.disabled = true;
     try {
-      if (site === "allowSingleReels") {
-        await with_timeout(chrome.storage.sync.set({ [site]: checked }));
-      } else {
-        const response = await with_timeout(chrome.runtime.sendMessage({ type: "set_site", site, enabled: checked }));
-        if (!response?.ok) throw new Error("Blocking rules were not updated");
-      }
+      await with_timeout(save_setting(site, checked));
     } catch (error) {
       box.checked = !checked;
       show_status(error === SETTINGS_TIMEOUT

@@ -29,28 +29,8 @@ function sync_rulesets() {
   return pending;
 }
 
-async function save_site(site, enabled) {
-  await chrome.declarativeNetRequest.updateEnabledRulesets(
-    enabled ? { enableRulesetIds: [site] } : { disableRulesetIds: [site] },
-  );
-  try {
-    await chrome.storage.sync.set({ [site]: enabled });
-  } catch (error) {
-    await reconcile_rulesets();
-    throw error;
-  }
-}
-
 chrome.runtime.onInstalled.addListener(sync_rulesets);
 chrome.runtime.onStartup.addListener(sync_rulesets);
-chrome.runtime.onMessage.addListener((message, _, respond) => {
-  if (message?.type !== "set_site" || !SITES.includes(message.site) || typeof message.enabled !== "boolean") return;
-  enqueue(() => save_site(message.site, message.enabled)).then(
-    () => respond({ ok: true }),
-    () => respond({ ok: false }),
-  );
-  return true;
-});
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && SITES.some((site) => Object.hasOwn(changes, site))) sync_rulesets();
 });

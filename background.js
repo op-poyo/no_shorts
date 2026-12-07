@@ -2,26 +2,31 @@
 const SITES = ["youtube", "instagram", "facebook", "tiktok"];
 const DEFAULTS = { youtube: true, instagram: true, facebook: true, tiktok: true };
 
-let syncing = false;
+let pending = Promise.resolve();
 let sync_pending = false;
 
-async function sync_rulesets() {
+function enqueue(update) {
+  const result = pending.then(update);
+  pending = result.catch((error) => console.error("no_shorts: could not update blocking rules", error));
+  return result;
+}
+
+async function reconcile_rulesets() {
+  const settings = await chrome.storage.sync.get(DEFAULTS);
+  await chrome.declarativeNetRequest.updateEnabledRulesets({
+    enableRulesetIds: SITES.filter((site) => settings[site]),
+    disableRulesetIds: SITES.filter((site) => !settings[site]),
+  });
+}
+
+function sync_rulesets() {
+  if (sync_pending) return pending;
   sync_pending = true;
-  if (syncing) return;
-  syncing = true;
-  while (sync_pending) {
+  enqueue(async () => {
     sync_pending = false;
-    try {
-      const settings = await chrome.storage.sync.get(DEFAULTS);
-      await chrome.declarativeNetRequest.updateEnabledRulesets({
-        enableRulesetIds: SITES.filter((site) => settings[site]),
-        disableRulesetIds: SITES.filter((site) => !settings[site]),
-      });
-    } catch (error) {
-      console.error("no_shorts: could not update blocking rules", error);
-    }
-  }
-  syncing = false;
+    await reconcile_rulesets();
+  });
+  return pending;
 }
 
 chrome.runtime.onInstalled.addListener(sync_rulesets);

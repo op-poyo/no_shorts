@@ -12,14 +12,29 @@ function deferred() {
 const tick = () => new Promise(setImmediate);
 const source = (path) => readFileSync(new URL("../" + path, "file://" + __filename), "utf8");
 
-function content(initial_url) {
+function content(initial_url, { navigation_api = false, fail_traversal = false } = {}) {
   const saved = deferred();
   const redirects = [];
   const intervals = new Set();
   const attributes = new Map();
   const events = {};
+  const traversals = [];
+  const allowed_entry = { key: "allowed", url: initial_url };
   let changed;
   const location = { replace: (url) => redirects.push(url) };
+  const navigation = {
+    currentEntry: allowed_entry,
+    addEventListener: (name, handler) => { events[name] = handler; },
+    traverseTo(key) {
+      traversals.push(key);
+      if (fail_traversal) return { finished: Promise.reject(new Error("Cancelled")) };
+      const from = navigation.currentEntry;
+      navigation.currentEntry = allowed_entry;
+      move(allowed_entry.url);
+      events.currententrychange({ navigationType: "traverse", from });
+      return { finished: Promise.resolve() };
+    },
+  };
   function move(url) {
     const { href, hostname, pathname } = new URL(url, location.href);
     Object.assign(location, { href, hostname, pathname });
@@ -36,7 +51,10 @@ function content(initial_url) {
         removeAttribute: (name) => attributes.delete(name),
       },
     },
-    window: { addEventListener: (name, handler) => { events[name] = handler; } },
+    window: {
+      navigation: navigation_api ? navigation : undefined,
+      addEventListener: (name, handler) => { events[name] = handler; },
+    },
     history: { back: () => assert.fail("The guard must not traverse history") },
     MutationObserver: class { observe() {} },
     setInterval: (handler) => (intervals.add(handler), handler),
@@ -51,7 +69,13 @@ function content(initial_url) {
   });
   vm.runInContext(source("content.js"), context);
   vm.runInContext("toast = () => {}", context);
-  return { saved, redirects, intervals, attributes, events, move, change: (values) => changed(values, "sync") };
+  function move_entry(url, navigation_type, from = navigation.currentEntry) {
+    move(url);
+    navigation.currentEntry = { key: navigation_type === "replace" ? from.key : "next", url: location.href };
+    events.currententrychange({ navigationType: navigation_type, from });
+  }
+  return { saved, redirects, intervals, attributes, events, move, move_entry, traversals,
+    change: (values) => changed(values, "sync") };
 }
 
 test("waits for saved settings before enabling blocking, CSS, or polling", async () => {
@@ -103,6 +127,45 @@ test("restores the last allowed full URL for polled and history navigations", as
     else for (const poll of page.intervals) poll();
     assert.deepEqual(page.redirects, [allowed]);
   }
+});
+
+test("a blocked reel pushed over the allowed reel returns to its entry without a reload", async () => {
+  const page = content("https://www.instagram.com/reel/first/", { navigation_api: true });
+  page.saved.resolve({});
+  await tick();
+  page.move_entry("/reel/second/", "push");
+  await tick();
+  assert.deepEqual(page.traversals, ["allowed"]);
+  assert.deepEqual(page.redirects, []);
+  page.move_entry("/reel/third/", "push");
+  await tick();
+  assert.deepEqual(page.traversals, ["allowed", "allowed"]);
+  assert.deepEqual(page.redirects, []);
+});
+
+test("a replaced or traversed entry and an unverified push do not trigger another traversal", async () => {
+  const allowed = "https://www.instagram.com/reel/first/";
+  for (const navigation_type of ["replace", "traverse", "push"]) {
+    const page = content(allowed, { navigation_api: true });
+    page.saved.resolve({});
+    await tick();
+    page.move_entry("/reel/second/", navigation_type,
+      navigation_type === "push" ? { key: "unverified" } : undefined);
+    await tick();
+    assert.deepEqual(page.traversals, []);
+    assert.deepEqual(page.redirects, [allowed]);
+  }
+});
+
+test("a cancelled traversal restores the allowed URL", async () => {
+  const allowed = "https://www.instagram.com/reel/first/";
+  const page = content(allowed, { navigation_api: true, fail_traversal: true });
+  page.saved.resolve({});
+  await tick();
+  page.move_entry("/reel/second/", "push");
+  await tick();
+  assert.deepEqual(page.traversals, ["allowed"]);
+  assert.deepEqual(page.redirects, [allowed]);
 });
 
 test("rechecks the current reel when the legacy single-reel preference changes", async () => {

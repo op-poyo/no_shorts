@@ -143,23 +143,43 @@ document.addEventListener(
 );
 
 // ---------- Navigation watcher ----------
+const session_navigation = window.navigation;
 let last_allowed_url;
+let last_allowed_key;
 let redirecting = false;
 let poll_timer;
 
-function check_route() {
+async function restore_entry(allowed_key, blocked_entry) {
+  await Promise.resolve();
+  try {
+    if (settings?.[site] && session_navigation.currentEntry === blocked_entry) {
+      await session_navigation.traverseTo(allowed_key).finished;
+    }
+  } catch {
+    // A cancelled traversal falls back to restoring the allowed URL.
+  } finally {
+    redirecting = false;
+    check_route();
+  }
+}
+
+function check_route(entry_change) {
   if (!settings?.[site] || redirecting) return;
   const previous_path = last_allowed_url && new URL(last_allowed_url).pathname;
   const msg = verdict(location.pathname, previous_path);
   if (!msg) {
     last_allowed_url = location.href;
+    last_allowed_key = session_navigation?.currentEntry?.key;
     return;
   }
   redirecting = true;
-  // A blocked push, replace, or history traversal need not have a safe entry
-  // immediately behind it. Restore the URL we actually allowed.
   if (last_allowed_url !== location.href && previous_path && !verdict(previous_path, null)) {
-    location.replace(last_allowed_url);
+    if (last_allowed_key && entry_change?.navigationType === "push" &&
+        entry_change.from?.key === last_allowed_key) {
+      restore_entry(last_allowed_key, session_navigation.currentEntry);
+    } else {
+      location.replace(last_allowed_url);
+    }
     toast(msg);
   } else {
     location.replace(BLOCKED_URL + "?from=" + encodeURIComponent(site));
@@ -172,6 +192,7 @@ function on_navigate() {
 
 window.addEventListener("popstate", on_navigate);
 document.addEventListener("yt-navigate-finish", on_navigate); // YouTube's own event
+session_navigation?.addEventListener("currententrychange", check_route);
 window.addEventListener("pageshow", ({ persisted }) => {
   if (!persisted) return;
   redirecting = false;
@@ -219,9 +240,10 @@ function apply_settings() {
     if (poll_timer !== undefined) clearInterval(poll_timer);
     poll_timer = undefined;
     last_allowed_url = undefined;
+    last_allowed_key = undefined;
     return;
   }
-  // The isolated world can't see page pushState/replaceState calls.
+  // Backstop for browsers without Navigation API events.
   if (poll_timer === undefined) poll_timer = setInterval(on_navigate, 250);
   check_route();
 }

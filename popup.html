@@ -21,19 +21,21 @@
     .sep { height:6px; background:var(--line); opacity:.5; }
     .opt span { display:flex; flex-direction:column; }
     .opt small { color:var(--muted); font-size:11.5px; margin-top:2px; }
+    #settings_status { padding:0 16px 12px; }
   </style>
 </head>
 <body>
   <header>
-    <h1>No Shorts</h1>
-    <p>Block short-form video feeds</p>
+    <h1>no_shorts</h1>
+    <p>Block short-form video feeds and the TikTok website</p>
   </header>
   <label>YouTube Shorts <input type="checkbox" data-site="youtube"></label>
   <label>Instagram Reels <input type="checkbox" data-site="instagram"></label>
   <label>Facebook Reels <input type="checkbox" data-site="facebook"></label>
-  <label>TikTok <input type="checkbox" data-site="tiktok"></label>
+  <label>TikTok website <input type="checkbox" data-site="tiktok"></label>
   <div class="sep"></div>
   <label class="opt"><span>Allow single reels<small>From DMs and your feed. No swiping to the next one.</small></span> <input type="checkbox" data-site="allowSingleReels"></label>
+  <p id="settings_status" role="status" hidden></p>
   <script src="popup.js"></script>
 </body>
 </html>

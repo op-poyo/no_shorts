@@ -1,0 +1,205 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { test } = require("node:test");
+const vm = require("node:vm");
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+const tick = () => new Promise(setImmediate);
+const source = (path) => readFileSync(new URL("../" + path, "file://" + __filename), "utf8");
+
+function content(initial_url) {
+  const saved = deferred();
+  const redirects = [];
+  const intervals = new Set();
+  const attributes = new Map();
+  const events = {};
+  let changed;
+  const location = { replace: (url) => redirects.push(url) };
+  function move(url) {
+    const { href, hostname, pathname } = new URL(url, location.href);
+    Object.assign(location, { href, hostname, pathname });
+  }
+  move(initial_url);
+  const context = vm.createContext({
+    URL,
+    location,
+    document: {
+      addEventListener: (name, handler) => { events[name] = handler; },
+      documentElement: {
+        getAttribute: (name) => attributes.get(name),
+        setAttribute: (name, value) => attributes.set(name, value),
+        removeAttribute: (name) => attributes.delete(name),
+      },
+    },
+    window: { addEventListener: (name, handler) => { events[name] = handler; } },
+    history: { back: () => assert.fail("The guard must not traverse history") },
+    MutationObserver: class { observe() {} },
+    setInterval: (handler) => (intervals.add(handler), handler),
+    clearInterval: (handler) => intervals.delete(handler),
+    chrome: {
+      runtime: { getURL: (path) => "chrome-extension://test/" + path },
+      storage: {
+        sync: { get: (defaults) => saved.promise.then((values) => ({ ...defaults, ...values })) },
+        onChanged: { addListener: (handler) => { changed = handler; } },
+      },
+    },
+  });
+  vm.runInContext(source("content.js"), context);
+  vm.runInContext("toast = () => {}", context);
+  return { saved, redirects, intervals, attributes, events, move, change: (values) => changed(values, "sync") };
+}
+
+test("waits for saved settings before enabling blocking, CSS, or polling", async () => {
+  const page = content("https://www.youtube.com/shorts/example");
+  assert.deepEqual(page.redirects, []);
+  assert.equal(page.intervals.size, 0);
+  assert.equal(page.attributes.has("data-no_shorts"), false);
+  page.events.click({ target: { closest: () => assert.fail("Disabled click guard ran") } });
+  page.saved.resolve({ youtube: false });
+  await tick();
+  assert.deepEqual(page.redirects, []);
+  assert.equal(page.intervals.size, 0);
+  assert.equal(page.attributes.has("data-no_shorts"), false);
+  page.change({ youtube: { newValue: true } });
+  assert.deepEqual(page.redirects, ["chrome-extension://test/blocked.html?from=youtube"]);
+});
+
+test("a preference event during initialization wins over the storage snapshot", async () => {
+  const page = content("https://www.youtube.com/shorts/example");
+  page.change({ youtube: { newValue: false } });
+  page.saved.resolve({ youtube: true });
+  await tick();
+  assert.deepEqual(page.redirects, []);
+  assert.equal(page.intervals.size, 0);
+});
+
+test("disabling blocking stops the navigation poll and clears the CSS marker", async () => {
+  const page = content("https://www.youtube.com/watch?v=regular");
+  page.saved.resolve({});
+  await tick();
+  assert.equal(page.intervals.size, 1);
+  assert.equal(page.attributes.get("data-no_shorts"), "youtube allow_single");
+  page.change({ youtube: { newValue: false } });
+  assert.equal(page.intervals.size, 0);
+  assert.equal(page.attributes.has("data-no_shorts"), false);
+  page.move("/shorts/example");
+  page.events.popstate();
+  assert.deepEqual(page.redirects, []);
+});
+
+test("restores the last allowed full URL for polled and history navigations", async () => {
+  const allowed = "https://www.youtube.com/watch?v=regular#details";
+  for (const via_event of [false, true]) {
+    const page = content(allowed);
+    page.saved.resolve({});
+    await tick();
+    page.move("/shorts/example");
+    if (via_event) page.events.popstate();
+    else for (const poll of page.intervals) poll();
+    assert.deepEqual(page.redirects, [allowed]);
+  }
+});
+
+test("rechecks the current reel when the legacy single-reel preference changes", async () => {
+  const page = content("https://www.instagram.com/reel/example/");
+  page.saved.resolve({ allowSingleReels: true });
+  await tick();
+  assert.deepEqual(page.redirects, []);
+  page.change({ allowSingleReels: { newValue: false } });
+  assert.deepEqual(page.redirects, ["chrome-extension://test/blocked.html?from=instagram"]);
+});
+
+test("Instagram audio routes match in both blocking layers without matching other reels", async () => {
+  const [{ condition }] = JSON.parse(source("rules/instagram.json"));
+  const network = new RegExp(condition.regexFilter);
+  for (const [path, blocked] of [
+    ["/reels/audio", true], ["/reels/audio/", true], ["/reels/audio/123?source=home", true],
+    ["/reels/audio?source=home", true], ["/reels/audio123/", false], ["/reel/123/", false],
+  ]) {
+    const url = "https://www.instagram.com" + path;
+    assert.equal(network.test(url), blocked, path);
+    const page = content(url);
+    page.saved.resolve({});
+    await tick();
+    assert.equal(page.redirects.length > 0, blocked, path);
+  }
+});
+
+test("ruleset reconciliation serializes and coalesces updates after a failed write", async () => {
+  const first_update = deferred();
+  const events = {};
+  const updates = [];
+  const errors = [];
+  let saved = { youtube: true };
+  const event = (name) => ({ addListener: (handler) => { events[name] = handler; } });
+  vm.runInNewContext(source("background.js"), {
+    console: { error: (...args) => errors.push(args) },
+    chrome: {
+      runtime: { onStartup: event("startup"), onInstalled: event("installed") },
+      storage: {
+        sync: { get: async (defaults) => ({ ...defaults, ...saved }) },
+        onChanged: event("changed"),
+      },
+      declarativeNetRequest: {
+        updateEnabledRulesets: async (update) => {
+          updates.push(update);
+          if (updates.length === 1) await first_update.promise;
+        },
+      },
+    },
+  });
+  const reconcile = events.startup();
+  await tick();
+  saved = { youtube: false };
+  events.changed({ youtube: { newValue: false } }, "sync");
+  saved = { youtube: false, instagram: false };
+  events.changed({ instagram: { newValue: false } }, "sync");
+  assert.equal(updates.length, 1);
+  first_update.reject(new Error("temporary failure"));
+  await reconcile;
+  assert.equal(errors.length, 1);
+  assert.equal(updates.length, 2);
+  assert.deepEqual(Array.from(updates[1].disableRulesetIds), ["youtube", "instagram"]);
+  events.changed({ allowSingleReels: { newValue: false } }, "sync");
+  await tick();
+  assert.equal(updates.length, 2);
+});
+
+test("popup rolls back a failed save and reports it", async () => {
+  const load = deferred();
+  const save = deferred();
+  const status = { hidden: true };
+  let change;
+  let written;
+  const box = {
+    checked: false,
+    dataset: { site: "allowSingleReels" },
+    addEventListener: (_, handler) => { change = handler; },
+  };
+  vm.runInNewContext(source("popup.js"), {
+    document: { querySelectorAll: () => [box], getElementById: () => status },
+    chrome: {
+      storage: { sync: { get: () => load.promise, set: (values) => (written = values, save.promise) } },
+    },
+  });
+  assert.equal(box.disabled, true);
+  load.resolve({ allowSingleReels: true });
+  await tick();
+  assert.equal(box.checked, true);
+  assert.equal(box.disabled, false);
+  box.checked = false;
+  const write = change();
+  assert.equal(written.allowSingleReels, false);
+  assert.equal(box.disabled, true);
+  save.reject(new Error("failed write"));
+  await write;
+  assert.equal(box.checked, true);
+  assert.equal(box.disabled, false);
+  assert.equal(status.hidden, false);
+  assert.match(status.textContent, /Couldn't save/);
+});

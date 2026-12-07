@@ -1,8 +1,8 @@
-# no shorts
+# no_shorts
 
-browser extension that blocks yt shorts, insta reels, facebook reels and TikTok.
+browser extension that blocks yt shorts, insta reels, facebook reels and the entire TikTok website (not TikTok embeds on other sites).
 
-normal videos are fine, and reels in dms should still work
+normal videos on YouTube, Instagram and Facebook are fine, and single reels in DMs are allowed by default.
 
 ## install
 

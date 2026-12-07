@@ -1,25 +1,25 @@
-/* Rules only apply while <html data-no-shorts="..."> names the site, so each
+/* Rules only apply while <html data-no_shorts="..."> names the site, so each
    site can be switched off from the popup. content.js sets the attribute. */
 
 /* ---------- YouTube ---------- */
 /* Sidebar + mini sidebar "Shorts" entry */
-[data-no-shorts~="youtube"] ytd-guide-entry-renderer:has(a[title="Shorts"]),
-[data-no-shorts~="youtube"] ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+[data-no_shorts~="youtube"] ytd-guide-entry-renderer:has(a[title="Shorts"]),
+[data-no_shorts~="youtube"] ytd-mini-guide-entry-renderer[aria-label="Shorts"],
 /* Shorts shelves on Home, Search, Subscriptions */
-[data-no-shorts~="youtube"] ytd-reel-shelf-renderer,
-[data-no-shorts~="youtube"] ytd-rich-shelf-renderer[is-shorts],
-[data-no-shorts~="youtube"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
-[data-no-shorts~="youtube"] grid-shelf-view-model:has(a[href^="/shorts"]),
-[data-no-shorts~="youtube"] ytm-shorts-lockup-view-model,
-[data-no-shorts~="youtube"] ytm-shorts-lockup-view-model-v2,
+[data-no_shorts~="youtube"] ytd-reel-shelf-renderer,
+[data-no_shorts~="youtube"] ytd-rich-shelf-renderer[is-shorts],
+[data-no_shorts~="youtube"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+[data-no_shorts~="youtube"] grid-shelf-view-model:has(a[href^="/shorts"]),
+[data-no_shorts~="youtube"] ytm-shorts-lockup-view-model,
+[data-no_shorts~="youtube"] ytm-shorts-lockup-view-model-v2,
 /* Individual Shorts in search results / grids */
-[data-no-shorts~="youtube"] ytd-video-renderer:has(a[href^="/shorts"]),
-[data-no-shorts~="youtube"] ytd-grid-video-renderer:has(a[href^="/shorts"]),
-[data-no-shorts~="youtube"] ytd-rich-item-renderer:has(a[href^="/shorts"]),
+[data-no_shorts~="youtube"] ytd-video-renderer:has(a[href^="/shorts"]),
+[data-no_shorts~="youtube"] ytd-grid-video-renderer:has(a[href^="/shorts"]),
+[data-no_shorts~="youtube"] ytd-rich-item-renderer:has(a[href^="/shorts"]),
 /* "Shorts" tab on channel pages and search filter chip */
-[data-no-shorts~="youtube"] yt-tab-shape[tab-title="Shorts"],
-[data-no-shorts~="youtube"] tp-yt-paper-tab:has([title="Shorts"]),
-[data-no-shorts~="youtube"] yt-chip-cloud-chip-renderer:has([title="Shorts"]) {
+[data-no_shorts~="youtube"] yt-tab-shape[tab-title="Shorts"],
+[data-no_shorts~="youtube"] tp-yt-paper-tab:has([title="Shorts"]),
+[data-no_shorts~="youtube"] yt-chip-cloud-chip-renderer:has([title="Shorts"]) {
   display: none !important;
 }
 
@@ -27,24 +27,26 @@
 /* Always hidden: the Reels button in the nav bar, the Reels tab on profiles,
    and "Original audio" links (they open a grid of reels). Reels in the feed
    (/reels/<id>/) are NOT matched by these. */
-[data-no-shorts~="instagram"] a[href="/reels/"],
-[data-no-shorts~="instagram"] a[href$="/reels/"][role="tab"],
-[data-no-shorts~="instagram"] a[href^="/reels/audio/"] {
+[data-no_shorts~="instagram"] a[href="/reels/"],
+[data-no_shorts~="instagram"] a[href$="/reels/"][role="tab"],
+[data-no_shorts~="instagram"] a[href="/reels/audio"],
+[data-no_shorts~="instagram"] a[href^="/reels/audio?"],
+[data-no_shorts~="instagram"] a[href^="/reels/audio/"] {
   display: none !important;
 }
 /* Single reels in the feed/DMs: hidden only when "allow single reels" is off */
-[data-no-shorts~="instagram"]:not([data-no-shorts~="allow-single"]) div:has(> a[href^="/reel/"]),
-[data-no-shorts~="instagram"]:not([data-no-shorts~="allow-single"]) div:has(> a[href^="/reels/"]) {
+[data-no_shorts~="instagram"]:not([data-no_shorts~="allow_single"]) div:has(> a[href^="/reel/"]),
+[data-no_shorts~="instagram"]:not([data-no_shorts~="allow_single"]) div:has(> a[href^="/reels/"]) {
   display: none !important;
 }
 
 /* ---------- Facebook ---------- */
-[data-no-shorts~="facebook"] a[href*="/reels/"],
-[data-no-shorts~="facebook"] div[aria-label="Reels"] {
+[data-no_shorts~="facebook"] a[href*="/reels/"],
+[data-no_shorts~="facebook"] div[aria-label="Reels"] {
   display: none !important;
 }
-[data-no-shorts~="facebook"]:not([data-no-shorts~="allow-single"]) a[href*="/reel/"],
-[data-no-shorts~="facebook"]:not([data-no-shorts~="allow-single"]) div[aria-label="Reels and short videos"],
-[data-no-shorts~="facebook"]:not([data-no-shorts~="allow-single"]) div[role="region"][aria-label*="Reels"] {
+[data-no_shorts~="facebook"]:not([data-no_shorts~="allow_single"]) a[href*="/reel/"],
+[data-no_shorts~="facebook"]:not([data-no_shorts~="allow_single"]) div[aria-label="Reels and short videos"],
+[data-no_shorts~="facebook"]:not([data-no_shorts~="allow_single"]) div[role="region"][aria-label*="Reels"] {
   display: none !important;
 }

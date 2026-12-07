@@ -26,31 +26,31 @@ const site = host.includes("youtube.com")
 const RULES = {
   youtube: {
     feed: /^\/shorts(\/|$)/,
-    feedMsg: "Shorts are blocked",
+    feed_msg: "Shorts are blocked",
   },
   instagram: {
     // The Reels tab (/reels/), audio pages (/reels/audio/...) and profile Reels tabs.
-    feed: /^\/(reels\/?$|reels\/audio\/|[^/]+\/reels\/?$)/,
+    feed: /^\/(reels\/?$|reels\/audio(\/|$)|[^/]+\/reels\/?$)/,
     // One reel: /reel/<id> (DMs) or /reels/<id> (home feed). Checked after `feed`.
     single: /^\/reels?\/([^/]+)/,
-    feedMsg: "The Reels feed is blocked",
+    feed_msg: "The Reels feed is blocked",
   },
   facebook: {
     feed: /^\/(reels|watch\/reels?|[^/]+\/reels)(\/|$)/,
     single: /^\/reel\/([^/?]+)/,
-    feedMsg: "The Reels feed is blocked",
+    feed_msg: "The Reels feed is blocked",
   },
 };
 const CHAIN_MSG = "One reel at a time: swiping to the next is blocked";
 const SINGLE_OFF_MSG = "Reels are blocked";
 
-let settings = { ...DEFAULTS };
+let settings;
 const rule = site && RULES[site];
 
 // Returns a message if going from `prev` to `path` should be blocked, else null.
 function verdict(path, prev) {
-  if (!rule || !settings[site]) return null;
-  if (rule.feed.test(path)) return rule.feedMsg;
+  if (!rule || !settings?.[site]) return null;
+  if (rule.feed.test(path)) return rule.feed_msg;
   const m = rule.single && path.match(rule.single);
   if (m) {
     if (!settings.allowSingleReels) return SINGLE_OFF_MSG;
@@ -65,13 +65,13 @@ function verdict(path, prev) {
 // (no new animation). After that, at most one new toast every COOLDOWN_MS.
 const TOAST_MS = 3000;
 const COOLDOWN_MS = 8000;
-let toastHost, toastText, hideTimer, lastShown = 0, count = 0, visible = false, lastMsg = "";
+let toast_host, toast_text, toast_box, hide_timer, last_shown = 0, count = 0, visible = false, last_msg = "";
 
-function buildToast() {
-  toastHost = document.createElement("div");
-  toastHost.id = "no-shorts-toast";
+function build_toast() {
+  toast_host = document.createElement("div");
+  toast_host.id = "no_shorts_toast";
   // Shadow DOM so the site's CSS can't restyle or hide it.
-  const shadow = toastHost.attachShadow({ mode: "closed" });
+  const shadow = toast_host.attachShadow({ mode: "closed" });
   shadow.innerHTML = `
     <style>
       .t { position: fixed; left: 50%; bottom: 32px; z-index: 2147483647;
@@ -86,43 +86,43 @@ function buildToast() {
       @media (prefers-reduced-motion: reduce) { .t { transition: none; } }
     </style>
     <div class="t" role="status" aria-live="polite"><span class="dot"></span><span class="m"></span></div>`;
-  toastText = shadow.querySelector(".m");
-  toastHost._box = shadow.querySelector(".t");
+  toast_text = shadow.querySelector(".m");
+  toast_box = shadow.querySelector(".t");
 }
 
 function toast(msg) {
   const now = Date.now();
   if (visible) {
-    count = msg === lastMsg ? count + 1 : 1;
-    lastMsg = msg;
-    toastText.textContent = count > 1 ? `${msg} (×${count})` : msg;
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(hideToast, TOAST_MS);
+    count = msg === last_msg ? count + 1 : 1;
+    last_msg = msg;
+    toast_text.textContent = count > 1 ? `${msg} (×${count})` : msg;
+    clearTimeout(hide_timer);
+    hide_timer = setTimeout(hide_toast, TOAST_MS);
     return;
   }
-  if (now - lastShown < COOLDOWN_MS) return; // rate limited: stay quiet
-  if (!toastHost) buildToast();
-  if (!toastHost.isConnected) (document.body || document.documentElement).appendChild(toastHost);
-  lastShown = now;
+  if (now - last_shown < COOLDOWN_MS) return; // rate limited: stay quiet
+  if (!toast_host) build_toast();
+  if (!toast_host.isConnected) (document.body || document.documentElement).appendChild(toast_host);
+  last_shown = now;
   count = 1;
-  lastMsg = msg;
-  toastText.textContent = msg;
+  last_msg = msg;
+  toast_text.textContent = msg;
   visible = true;
-  requestAnimationFrame(() => toastHost._box.classList.add("on"));
-  clearTimeout(hideTimer);
-  hideTimer = setTimeout(hideToast, TOAST_MS);
+  requestAnimationFrame(() => toast_box.classList.add("on"));
+  clearTimeout(hide_timer);
+  hide_timer = setTimeout(hide_toast, TOAST_MS);
 }
 
-function hideToast() {
+function hide_toast() {
   visible = false;
-  if (toastHost) toastHost._box.classList.remove("on");
+  if (toast_box) toast_box.classList.remove("on");
 }
 
 // ---------- Click guard ----------
 document.addEventListener(
   "click",
   (e) => {
-    if (!rule) return;
+    if (!settings?.[site]) return;
     const a = e.target.closest && e.target.closest("a[href]");
     if (!a) return;
     let url;
@@ -143,93 +143,102 @@ document.addEventListener(
 );
 
 // ---------- Navigation watcher ----------
-// lastPath only ever holds an allowed page, so after bouncing back we don't
-// re-trigger on the page we returned to.
-let lastPath = location.pathname;
-let bouncing = false;
+let last_allowed_url;
+let redirecting = false;
+let poll_timer;
 
-function onNavigate() {
-  const path = location.pathname;
-  if (path === lastPath || bouncing) return;
-  const msg = verdict(path, lastPath);
+function check_route() {
+  if (!settings?.[site] || redirecting) return;
+  const previous_path = last_allowed_url && new URL(last_allowed_url).pathname;
+  const msg = verdict(location.pathname, previous_path);
   if (!msg) {
-    lastPath = path;
+    last_allowed_url = location.href;
     return;
   }
-  toast(msg);
-  bounce(path);
-}
-
-// Go back to the page you were on; if that doesn't work, show the blocked page.
-function bounce(blockedPath) {
-  bouncing = true; // go back once, not once per poll
-  history.back();
-  setTimeout(() => {
-    bouncing = false;
-    if (location.pathname === blockedPath) {
-      location.replace(BLOCKED_URL + "?from=" + encodeURIComponent(site));
-    }
-  }, 1000);
-}
-
-// Full page load straight onto a blocked page (no previous page to go back to).
-function checkInitial() {
-  if (verdict(location.pathname, null)) {
+  redirecting = true;
+  // A blocked push, replace, or history traversal need not have a safe entry
+  // immediately behind it. Restore the URL we actually allowed.
+  if (last_allowed_url !== location.href && previous_path && !verdict(previous_path, null)) {
+    location.replace(last_allowed_url);
+    toast(msg);
+  } else {
     location.replace(BLOCKED_URL + "?from=" + encodeURIComponent(site));
   }
 }
 
-window.addEventListener("popstate", onNavigate);
-document.addEventListener("yt-navigate-finish", onNavigate); // YouTube's own event
-// Content scripts run in an isolated world and can't see the page's pushState
-// calls, so poll the URL as a backstop.
-setInterval(onNavigate, 250);
+function on_navigate() {
+  if (location.href !== last_allowed_url) check_route();
+}
+
+window.addEventListener("popstate", on_navigate);
+document.addEventListener("yt-navigate-finish", on_navigate); // YouTube's own event
+window.addEventListener("pageshow", ({ persisted }) => {
+  if (!persisted) return;
+  redirecting = false;
+  check_route();
+});
 
 // ---------- Settings ----------
 // The CSS is switched on by a data attribute on <html>, e.g.
-// data-no-shorts="instagram allow-single". A data attribute rather than a class,
+// data-no_shorts="instagram allow_single". A data attribute rather than a class,
 // because Instagram overwrites <html class="...">. An observer puts it back if
 // the site removes it anyway.
-const ATTR = "data-no-shorts";
-function attrValue() {
-  return [settings[site] && site, settings.allowSingleReels && "allow-single"].filter(Boolean).join(" ");
-}
-function applyClasses() {
+const ATTR = "data-no_shorts";
+function apply_classes() {
   const root = document.documentElement;
   if (!root || !site) return;
-  const v = attrValue();
-  if (root.getAttribute(ATTR) !== v) root.setAttribute(ATTR, v);
+  if (!settings?.[site]) {
+    root.removeAttribute(ATTR);
+    return;
+  }
+  const value = settings.allowSingleReels ? site + " allow_single" : site;
+  if (root.getAttribute(ATTR) !== value) root.setAttribute(ATTR, value);
 }
-function watchRoot() {
-  applyClasses();
-  new MutationObserver(applyClasses).observe(document.documentElement, {
+function watch_root() {
+  apply_classes();
+  new MutationObserver(apply_classes).observe(document.documentElement, {
     attributes: true,
     attributeFilter: [ATTR],
   });
 }
 if (site) {
   // At document_start <html> may not exist yet; wait for it if so.
-  if (document.documentElement) watchRoot();
+  if (document.documentElement) watch_root();
   else
     new MutationObserver((_, obs) => {
       if (document.documentElement) {
         obs.disconnect();
-        watchRoot();
+        watch_root();
       }
     }).observe(document, { childList: true });
 }
 
-chrome.storage.sync.get(DEFAULTS).then((s) => {
-  settings = s;
-  applyClasses();
-  checkInitial();
-});
+function apply_settings() {
+  apply_classes();
+  if (!settings[site]) {
+    if (poll_timer !== undefined) clearInterval(poll_timer);
+    poll_timer = undefined;
+    last_allowed_url = undefined;
+    return;
+  }
+  // The isolated world can't see page pushState/replaceState calls.
+  if (poll_timer === undefined) poll_timer = setInterval(on_navigate, 250);
+  check_route();
+}
+
+const pending_settings = {};
+chrome.storage.sync.get(DEFAULTS).then((stored) => {
+  settings = { ...stored, ...pending_settings };
+  apply_settings();
+}).catch((error) => console.error("no_shorts: could not load settings", error));
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "sync") return;
-  for (const k in changes) if (k in DEFAULTS) settings[k] = changes[k].newValue;
-  applyClasses();
+  const keys = rule?.single ? [site, "allowSingleReels"] : [site];
+  const relevant = keys.filter((key) => Object.hasOwn(changes, key));
+  if (!relevant.length) return;
+  for (const key of relevant) {
+    (settings || pending_settings)[key] = changes[key].newValue ?? DEFAULTS[key];
+  }
+  if (settings) apply_settings();
 });
-
-applyClasses();
-checkInitial();

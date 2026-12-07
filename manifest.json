@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "No Shorts",
+  "name": "no_shorts",
   "version": "1.2.1",
-  "description": "Blocks YouTube Shorts, Instagram Reels, Facebook Reels and TikTok.",
+  "description": "Blocks YouTube Shorts, Instagram Reels, Facebook Reels and the TikTok website.",
   "permissions": [
     "declarativeNetRequest",
     "storage"
@@ -58,7 +58,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "No Shorts",
+    "default_title": "no_shorts",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

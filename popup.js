@@ -19,11 +19,17 @@ chrome.storage.sync.get(DEFAULTS).then((settings) => {
 
 boxes.forEach((box) =>
   box.addEventListener("change", async () => {
+    const site = box.dataset.site;
     const checked = box.checked;
     show_status("");
     box.disabled = true;
     try {
-      await chrome.storage.sync.set({ [box.dataset.site]: checked });
+      if (site === "allowSingleReels") {
+        await chrome.storage.sync.set({ [site]: checked });
+      } else {
+        const response = await chrome.runtime.sendMessage({ type: "set_site", site, enabled: checked });
+        if (!response?.ok) throw new Error("Blocking rules were not updated");
+      }
     } catch {
       box.checked = !checked;
       show_status("Couldn't save that setting. Try again.");

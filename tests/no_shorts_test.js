@@ -203,7 +203,7 @@ test("ruleset reconciliation serializes and coalesces updates after a failed wri
   vm.runInNewContext(source("background.js"), {
     console: { error: (...args) => errors.push(args) },
     chrome: {
-      runtime: { onStartup: event("startup"), onInstalled: event("installed") },
+      runtime: { onStartup: event("startup"), onInstalled: event("installed"), onMessage: event("message") },
       storage: {
         sync: { get: async (defaults) => ({ ...defaults, ...saved }) },
         onChanged: event("changed"),
@@ -225,12 +225,44 @@ test("ruleset reconciliation serializes and coalesces updates after a failed wri
   assert.equal(updates.length, 1);
   first_update.reject(new Error("temporary failure"));
   await reconcile;
+  await tick();
   assert.equal(errors.length, 1);
   assert.equal(updates.length, 2);
   assert.deepEqual(Array.from(updates[1].disableRulesetIds), ["youtube", "instagram"]);
   events.changed({ allowSingleReels: { newValue: false } }, "sync");
   await tick();
   assert.equal(updates.length, 2);
+});
+
+test("site toggle applies the network rule before persisting the preference", async () => {
+  const update = deferred();
+  const writes = [];
+  let receive;
+  const ignore = { addListener() {} };
+  vm.runInNewContext(source("background.js"), {
+    chrome: {
+      runtime: { onStartup: ignore, onInstalled: ignore, onMessage: { addListener: (fn) => { receive = fn; } } },
+      storage: {
+        sync: { set: async (settings) => writes.push(settings) },
+        onChanged: ignore,
+      },
+      declarativeNetRequest: {
+        updateEnabledRulesets: (options) => {
+          assert.deepEqual(Array.from(options.disableRulesetIds), ["youtube"]);
+          return update.promise;
+        },
+      },
+    },
+  });
+  const response = new Promise((resolve) => {
+    assert.equal(receive({ type: "set_site", site: "youtube", enabled: false }, {}, resolve), true);
+  });
+  await tick();
+  assert.deepEqual(writes, []);
+  update.resolve();
+  assert.equal((await response).ok, true);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].youtube, false);
 });
 
 test("popup rolls back a failed save and reports it", async () => {

@@ -234,9 +234,10 @@ test("ruleset reconciliation serializes and coalesces updates after a failed wri
   assert.equal(updates.length, 2);
 });
 
-test("site toggle applies the network rule before persisting the preference", async () => {
+test("site toggles off, on, and off apply the network rules before saving", async () => {
   const update = deferred();
   const writes = [];
+  const rules = [];
   let receive;
   const ignore = { addListener() {} };
   vm.runInNewContext(source("background.js"), {
@@ -248,21 +249,27 @@ test("site toggle applies the network rule before persisting the preference", as
       },
       declarativeNetRequest: {
         updateEnabledRulesets: (options) => {
-          assert.deepEqual(Array.from(options.disableRulesetIds), ["youtube"]);
-          return update.promise;
+          assert.deepEqual(Array.from(options.disableRulesetIds ?? options.enableRulesetIds), ["youtube"]);
+          rules.push(Boolean(options.enableRulesetIds));
+          return rules.length === 1 ? update.promise : Promise.resolve();
         },
       },
     },
   });
-  const response = new Promise((resolve) => {
-    assert.equal(receive({ type: "set_site", site: "youtube", enabled: false }, {}, resolve), true);
+  const toggle = (enabled) => new Promise((resolve) => {
+    assert.equal(receive({ type: "set_site", site: "youtube", enabled }, {}, resolve), true);
   });
+  const response = toggle(false);
   await tick();
   assert.deepEqual(writes, []);
   update.resolve();
   assert.equal((await response).ok, true);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].youtube, false);
+  assert.equal((await toggle(true)).ok, true);
+  assert.equal((await toggle(false)).ok, true);
+  assert.deepEqual(rules, [false, true, false]);
+  assert.deepEqual(writes.map(({ youtube }) => youtube), rules);
 });
 
 test("popup rolls back a failed save and reports it", async () => {
@@ -277,6 +284,8 @@ test("popup rolls back a failed save and reports it", async () => {
     addEventListener: (_, handler) => { change = handler; },
   };
   vm.runInNewContext(source("popup.js"), {
+    setTimeout,
+    clearTimeout,
     document: { querySelectorAll: () => [box], getElementById: () => status },
     chrome: {
       storage: { sync: { get: () => load.promise, set: (values) => (written = values, save.promise) } },
@@ -297,4 +306,37 @@ test("popup rolls back a failed save and reports it", async () => {
   assert.equal(box.disabled, false);
   assert.equal(status.hidden, false);
   assert.match(status.textContent, /Couldn't save/);
+});
+
+test("popup recovers when the worker never replies", async () => {
+  const timers = new Set();
+  const status = { hidden: true };
+  let change;
+  const box = {
+    dataset: { site: "youtube" },
+    addEventListener: (_, handler) => { change = handler; },
+  };
+  vm.runInNewContext(source("popup.js"), {
+    setTimeout: (handler) => (timers.add(handler), handler),
+    clearTimeout: (handler) => timers.delete(handler),
+    document: { querySelectorAll: () => [box], getElementById: () => status },
+    chrome: {
+      runtime: { sendMessage: () => new Promise(() => {}) },
+      storage: { sync: { get: async () => ({ youtube: false }) } },
+    },
+  });
+  await tick();
+  assert.equal(timers.size, 0);
+  assert.equal(box.checked, false);
+  box.checked = true;
+  const write = change();
+  assert.equal(box.disabled, true);
+  assert.equal(timers.size, 1);
+  for (const timer of timers) timer();
+  await write;
+  assert.equal(timers.size, 0);
+  assert.equal(box.checked, false);
+  assert.equal(box.disabled, false);
+  assert.equal(status.hidden, false);
+  assert.match(status.textContent, /timed out/);
 });
